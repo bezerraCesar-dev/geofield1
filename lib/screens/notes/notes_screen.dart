@@ -1,7 +1,12 @@
-﻿import 'package:material_ui/material_ui.dart';
+﻿import 'dart:async';
 
 import '../../data/app_database.dart';
+import '../../data/repositories/note_repository.dart';
 import '../../data/repositories/survey_repository.dart';
+import '../../models/note.dart';
+import '../../models/survey.dart';
+import '../../services/auth_service.dart';
+import 'package:material_ui/material_ui.dart';
 
 // Tokens de DESIGN.md; valores que só existem no print 4 estão marcados
 // no ponto de uso.
@@ -13,89 +18,128 @@ const Color _colorText = Color(0xFF1F2723);
 const Color _colorSecondary = Color(0xFF68716C);
 const Color _colorOnPrimary = Color(0xFFFFFFFF);
 
-/// Anotação simulada. Substituir pelo modelo do Drift quando o CRUD existir.
-class _Note {
-  const _Note(this.title, this.body, this.time);
-
-  final String title;
-  final String body;
-  final String time;
-}
-
-/// Simulação explícita até a persistência ser implementada. A tabela de
-/// anotações ainda não existe no Drift; quando existir, esta lista será
-/// substituída pelo repositório correspondente, filtrado por surveyId.
-const List<_Note> _kSimulatedNotes = [
-  _Note(
-    'P04 — acesso lateral',
-    'Terreno com acesso estreito. Verificar medidas antes de finalizar o levantamento.',
-    '14:18',
-  ),
-  _Note(
-    'P03 — marco encontrado',
-    'Marco físico identificado próximo ao limite do terreno.',
-    '14:32',
-  ),
-];
-
-/// Tela "Registrar anotações" do print 4: sem persistência e sem câmera real.
+/// Tela "Registrar anotações" do print 4, agora com persistência real no Drift.
+///
+/// As anotações são filtradas por `surveyId` e exibidas com `StreamBuilder`.
+/// Sem levantamento vinculado, a tela exibe um aviso e não salva nada.
 class NotesScreen extends StatefulWidget {
-  const NotesScreen({super.key, this.surveyId});
+  const NotesScreen({
+    super.key,
+    this.surveyId,
+    this.noteRepository,
+    this.surveyRepository,
+  });
 
   /// Id do levantamento ao qual as anotações serão vinculadas.
   final String? surveyId;
+
+  /// Repositório injetável para testes. Na aplicação, usa o banco local.
+  final NoteRepository? noteRepository;
+
+  /// Repositório de levantamentos injetável para testes.
+  final SurveyRepository? surveyRepository;
 
   @override
   State<NotesScreen> createState() => _NotesScreenState();
 }
 
 class _NotesScreenState extends State<NotesScreen> {
-  final SurveyRepository _surveyRepository = SurveyRepository(appDatabase);
   final TextEditingController _controller = TextEditingController();
-  final List<_Note> _notes = List<_Note>.from(_kSimulatedNotes);
+  late final NoteRepository _noteRepository;
+  late final Stream<List<Note>> _notesStream;
+  StreamSubscription<List<Survey>>? _surveySubscription;
 
-  // Texto do print 4, mantido quando a tela é aberta sem levantamento vinculado.
-  // Com surveyId, o nome real vem do Drift; se não for encontrado, o texto é
-  // neutro para não inventar dados.
-  String _surveySubtitle = 'Terreno — Piedade';
+  String _surveySubtitle = 'Nenhum levantamento selecionado';
 
   @override
   void initState() {
     super.initState();
-    _loadSurveyName();
+    _noteRepository =
+        widget.noteRepository ?? NoteRepository(appDatabase, authService: AuthService());
+    final String? id = widget.surveyId;
+    // Dois StreamBuilder escutam o mesmo stream (lista e rodapé), então ele
+    // precisa ser broadcast; caso contrário o segundo listener lança
+    // "Bad state: Stream has already been listened to".
+    _notesStream = (id == null
+            ? const Stream<List<Note>>.empty()
+            : _noteRepository.watchNotesBySurvey(id))
+        .asBroadcastStream();
+    if (id != null) _loadSurveyName(id);
   }
 
-  Future<void> _loadSurveyName() async {
-    final String? id = widget.surveyId;
-    if (id == null) return;
-    final survey = await _surveyRepository.getSurveyById(id);
+  Future<void> _loadSurveyName(String id) async {
+    final SurveyRepository repository =
+        widget.surveyRepository ?? SurveyRepository(appDatabase);
+    final Survey? survey = await repository.getSurveyById(id);
     if (!mounted || survey == null) return;
     setState(() => _surveySubtitle = survey.name);
   }
 
   @override
   void dispose() {
+    _surveySubscription?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
-  String _currentTime() {
-    final DateTime now = DateTime.now();
-    return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-  }
-
-  void _addNote() {
+  Future<void> _addNote() async {
+    final String? surveyId = widget.surveyId;
+    if (surveyId == null) {
+      _showMessage('Nenhum levantamento selecionado. Crie um levantamento primeiro.');
+      return;
+    }
     final String text = _controller.text.trim();
     if (text.isEmpty) {
       _showMessage('Descreva a anotação antes de adicionar.');
       return;
     }
-    setState(() {
-      // Título neutro: o print não define como o título é gerado e nenhum
-      // ponto está selecionado nesta etapa.
-      _notes.add(_Note('Anotação', text, _currentTime()));
-      _controller.clear();
-    });
+
+    await _noteRepository.addNote(
+      surveyId: surveyId,
+      title: 'Anotação',
+      body: text,
+    );
+    _controller.clear();
+  }
+
+  Future<void> _deleteNote(Note note) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          backgroundColor: _colorBackground,
+          title: const Text(
+            'Excluir anotação?',
+            style: TextStyle(
+              color: _colorText,
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          content: const Text(
+            'A anotação será marcada como excluída e não aparecerá mais na lista.',
+            style: TextStyle(
+              color: _colorSecondary,
+              fontSize: 14,
+              fontWeight: FontWeight.w400,
+              height: 20 / 14,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true) return;
+    await _noteRepository.softDeleteNote(note.id);
   }
 
   void _showMessage(String message) {
@@ -114,6 +158,12 @@ class _NotesScreenState extends State<NotesScreen> {
         backgroundColor: _colorText,
       ),
     );
+  }
+
+  String _formatTime(DateTime date) {
+    final DateTime local = date.toLocal();
+    return '${local.hour.toString().padLeft(2, '0')}:'
+        '${local.minute.toString().padLeft(2, '0')}';
   }
 
   @override
@@ -154,15 +204,49 @@ class _NotesScreenState extends State<NotesScreen> {
                     const SizedBox(height: 16),
                     _NewNoteCard(controller: _controller),
                     const SizedBox(height: 32),
-                    for (final _Note note in _notes) ...[
-                      _NoteCard(note: note),
-                      const SizedBox(height: 12),
-                    ],
+                    StreamBuilder<List<Note>>(
+                      stream: _notesStream,
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return const Text(
+                            'Não foi possível carregar as anotações.',
+                            style: TextStyle(
+                              color: _colorSecondary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w400,
+                            ),
+                          );
+                        }
+                        final List<Note> notes = snapshot.data ?? const <Note>[];
+                        if (notes.isEmpty) {
+                          return const _EmptyNotes();
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final Note note in notes) ...[
+                              _NoteCard(
+                                note: note,
+                                timeLabel: _formatTime(note.createdAt),
+                                onDelete: () => _deleteNote(note),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
                   ],
                 ),
               ),
             ),
-            _NotesFooter(count: _notes.length, onAdd: _addNote),
+            StreamBuilder<List<Note>>(
+              stream: _notesStream,
+              builder: (context, snapshot) {
+                final int count = snapshot.data?.length ?? 0;
+                return _NotesFooter(count: count, onAdd: _addNote);
+              },
+            ),
           ],
         ),
       ),
@@ -268,59 +352,48 @@ class _NewNoteCard extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
             ),
           ),
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              // Botão de ação local ainda não tem destino: sem navegação.
-              onPressed: () {},
-              icon: const Icon(
-                Icons.photo_library_outlined,
-                color: _colorText,
-                size: 16,
-              ),
-              label: const Text(
-                'Adicionar foto',
-                style: TextStyle(
-                  color: _colorText,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                backgroundColor: _colorBackground,
-                foregroundColor: _colorText,
-                side: const BorderSide(color: _colorBorder, width: 1),
-                minimumSize: const Size(0, 32),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Align(
-            alignment: Alignment.centerRight,
-            // 14:32 vem do print 4.
-            child: Text(
-              '14:32',
-              style: TextStyle(
-                color: _colorSecondary,
-                fontSize: 11,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-          ),
         ],
       ),
     );
   }
 }
 
-class _NoteCard extends StatelessWidget {
-  const _NoteCard({required this.note});
+class _EmptyNotes extends StatelessWidget {
+  const _EmptyNotes();
 
-  final _Note note;
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _colorCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _colorBorder, width: 1),
+      ),
+      child: const Text(
+        'Nenhuma anotação registrada neste levantamento.',
+        style: TextStyle(
+          color: _colorSecondary,
+          fontSize: 13,
+          fontWeight: FontWeight.w400,
+          height: 20 / 13,
+        ),
+      ),
+    );
+  }
+}
+
+class _NoteCard extends StatelessWidget {
+  const _NoteCard({
+    required this.note,
+    required this.timeLabel,
+    required this.onDelete,
+  });
+
+  final Note note;
+  final String timeLabel;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -361,13 +434,29 @@ class _NoteCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Text(
-            note.time,
-            style: const TextStyle(
-              color: _colorSecondary,
-              fontSize: 11,
-              fontWeight: FontWeight.w400,
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                timeLabel,
+                style: const TextStyle(
+                  color: _colorSecondary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+              const SizedBox(height: 4),
+              IconButton(
+                onPressed: onDelete,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                icon: const Icon(
+                  Icons.delete_outline,
+                  color: _colorSecondary,
+                  size: 18,
+                ),
+              ),
+            ],
           ),
         ],
       ),

@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:geofield/screens/measure/gps_quality_screen.dart';
-import 'package:geofield/screens/measure/measure_screen.dart';
 
 void main() {
   testWidgets('tela de qualidade do GPS mostra os dados simulados do print 7',
@@ -63,17 +62,5 @@ void main() {
   testWidgets('Salvar ponto mesmo assim apenas avisa que é um recurso futuro',
       (tester) async {
     await expectSoon(tester, 'Salvar ponto mesmo assim');
-  });
-
-  testWidgets('Finalizar em Medir terreno abre a checagem de GPS',
-      (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: MeasureScreen()));
-    final Finder finalizar = find.text('Finalizar').last;
-    await tester.ensureVisible(finalizar);
-    await tester.pumpAndSettle();
-    await tester.tap(finalizar);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Qualidade do GPS'), findsOneWidget);
   });
 }

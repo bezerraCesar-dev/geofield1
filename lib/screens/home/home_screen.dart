@@ -1,4 +1,5 @@
 ﻿import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -6,10 +7,12 @@ import '../../data/app_database.dart';
 import '../../data/repositories/survey_repository.dart';
 import '../../models/survey.dart';
 import '../../services/auth_service.dart';
-import '../camera/camera_screen.dart';
+import '../../services/export_service.dart';
 import '../measure/measure_screen.dart';
 import '../notes/notes_screen.dart';
+import '../photo/photo_screen.dart';
 import '../survey_details/survey_details_screen.dart';
+import '../surveys/survey_form_screen.dart';
 import '../surveys/surveys_screen.dart';
 
 // Tokens extraídos de DESIGN.md. Valores que só existem no print 2 estão
@@ -24,11 +27,18 @@ const Color _colorOnPrimary = Color(0xFFFFFFFF);
 
 /// Aba Início da MainShell, conforme o print 2 do MVP.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.onOpenSurveysTap});
+  const HomeScreen({
+    super.key,
+    this.onOpenSurveysTap,
+    this.surveyRepository,
+  });
 
   /// Callback injetado pela MainShell para trocar para a aba Levantamentos
   /// sem empilhar uma segunda MainShell.
   final VoidCallback? onOpenSurveysTap;
+
+  /// Repositório injetável para testes. Na aplicação, usa o banco local.
+  final SurveyRepository? surveyRepository;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -39,13 +49,21 @@ class _HomeScreenState extends State<HomeScreen> {
   // apenas para a leitura síncrona de currentUser; ela não assina o stream de
   // autenticação (quem faz isso é o AuthGate) e é descartada junto com a tela.
   final AuthService _authService = AuthService();
-  final SurveyRepository _surveyRepository = SurveyRepository(appDatabase);
-  late final Stream<List<Survey>> _surveysStream;
+  late final SurveyRepository _surveyRepository;
+  final ExportService _exportService = ExportService();
+  late final Stream<List<Survey>> _inProgressSurveysStream;
+  late final Stream<Survey?> _latestFinishedSurveyStream;
+
+  /// Espelho do levantamento em andamento exibido no card. Os acessos rápidos
+  /// leem este valor no momento do toque, sem assinar o stream uma segunda vez.
+  Survey? _currentInProgressSurvey;
 
   @override
   void initState() {
     super.initState();
-    _surveysStream = _surveyRepository.watchAllSurveys();
+    _surveyRepository = widget.surveyRepository ?? SurveyRepository(appDatabase);
+    _inProgressSurveysStream = _surveyRepository.watchInProgressSurveys();
+    _latestFinishedSurveyStream = _surveyRepository.watchLatestFinishedSurvey();
   }
 
   @override
@@ -83,13 +101,57 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _showSoon() {
+  /// Abre uma tela vinculada ao levantamento em andamento.
+  ///
+  /// Se não houver levantamento ativo, abre o formulário primeiro e usa o
+  /// [Survey] retornado para abrir a tela pedida com o id correto.
+  Future<void> _openWithActiveSurvey(
+    Widget Function(String surveyId) screenBuilder,
+  ) async {
+    // O card já assina _inProgressSurveysStream e mantém este valor atualizado.
+    final Survey? chosen = _currentInProgressSurvey;
+    if (chosen != null) {
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => screenBuilder(chosen.id),
+        ),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    final Survey? created = await Navigator.of(context).push<Survey?>(
+      MaterialPageRoute<Survey?>(
+        builder: (_) => SurveyFormScreen(surveyRepository: _surveyRepository),
+      ),
+    );
+    if (created == null || !mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => screenBuilder(created.id),
+      ),
+    );
+  }
+
+  /// Exporta todos os levantamentos locais. Não depende de levantamento ativo:
+  /// o arquivo sempre é gerado, mesmo que contenha apenas o cabeçalho.
+  Future<void> _exportSpreadsheet() async {
+    try {
+      final File file = await _exportService.exportAllSurveys();
+      _showMessage('CSV salvo em ${file.path.split(RegExp(r'[\\/]')).last}.');
+    } catch (_) {
+      _showMessage('Não foi possível exportar o CSV. Tente novamente.');
+    }
+  }
+
+  void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: const Text(
-          'Em breve',
-          style: TextStyle(
+        content: Text(
+          message,
+          style: const TextStyle(
             color: _colorOnPrimary,
             fontSize: 14,
             fontWeight: FontWeight.w400,
@@ -167,30 +229,35 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 24),
               StreamBuilder<List<Survey>>(
-                stream: _surveysStream,
+                stream: _inProgressSurveysStream,
                 builder: (context, snapshot) {
-                  // O repositório já filtra deleted = false; a checagem aqui
+                  // O repositório já filtra status e deleted; a checagem aqui
                   // mantém a regra explícita também na camada de UI.
-                  final List<Survey> activeSurveys = snapshot.data
-                          ?.where((survey) => !survey.deleted)
+                  final List<Survey> inProgressSurveys = snapshot.data
+                          ?.where(
+                            (survey) =>
+                                !survey.deleted &&
+                                survey.status == SurveyStatus.inProgress,
+                          )
                           .toList(growable: false) ??
                       const <Survey>[];
-                  final Survey? latest = activeSurveys.isEmpty
-                      ? null
-                      : activeSurveys.first;
+                  final Survey? current =
+                      inProgressSurveys.isEmpty ? null : inProgressSurveys.first;
+                  _currentInProgressSurvey = current;
                   return _SurveyStatusCard(
                     label: 'Levantamento em andamento',
-                    value: latest?.name ?? 'Nenhum levantamento em andamento',
-                    // Com levantamento recente abre o detalhe; sem nada, vai
-                    // para a aba Levantamentos onde o usuário pode criar um.
-                    onTap: latest == null
+                    value:
+                        current?.name ?? 'Nenhum levantamento em andamento',
+                    // Com levantamento em andamento abre o detalhe; sem nada,
+                    // vai para a aba Levantamentos onde o usuário pode criar um.
+                    onTap: current == null
                         ? _openSurveysTab
                         : () {
                             Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) => SurveyDetailsScreen(
-                                  surveyId: latest.id,
-                                  surveyName: latest.name,
+                                  surveyId: current.id,
+                                  surveyName: current.name,
                                 ),
                               ),
                             );
@@ -203,19 +270,15 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  // Acesso provisório até existir roteamento definitivo.
+                  // Acessos rápidos usam o levantamento em andamento da Home.
                   Expanded(
                     child: _QuickAccessCard(
                       icon: Icons.location_on,
                       title: 'Medir terreno',
                       subtitle: 'Pontos, área e perímetro',
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const MeasureScreen(),
-                          ),
-                        );
-                      },
+                      onTap: () => _openWithActiveSurvey(
+                        (id) => MeasureScreen(initialSurveyId: id),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -224,13 +287,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       icon: Icons.edit_note,
                       title: 'Registrar anotações',
                       subtitle: 'Observações do campo',
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const NotesScreen(),
-                          ),
-                        );
-                      },
+                      onTap: () => _openWithActiveSurvey(
+                        (id) => NotesScreen(surveyId: id),
+                      ),
                     ),
                   ),
                 ],
@@ -243,53 +302,52 @@ class _HomeScreenState extends State<HomeScreen> {
                       icon: Icons.photo_camera,
                       title: 'Fotografar',
                       subtitle: 'Registrar evidências',
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const CameraScreen(),
-                          ),
-                        );
-                      },
+                      onTap: () => _openWithActiveSurvey(
+                        (id) => PhotoScreen(surveyId: id),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: _QuickAccessCard(
                       icon: Icons.description,
                       title: 'Compilar planilha',
                       subtitle: 'Organizar e exportar dados',
+                      onTap: _exportSpreadsheet,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              StreamBuilder<List<Survey>>(
-                stream: _surveysStream,
+              StreamBuilder<Survey?>(
+                stream: _latestFinishedSurveyStream,
                 builder: (context, snapshot) {
-                  final List<Survey> activeSurveys = snapshot.data
-                          ?.where((survey) => !survey.deleted)
-                          .toList(growable: false) ??
-                      const <Survey>[];
-                  final Survey? latest = activeSurveys.isEmpty
-                      ? null
-                      : activeSurveys.first;
-                  return _SurveyStatusCard(
-                    label: 'Último levantamento',
-                    value:
-                        latest?.name ?? 'Nenhum levantamento finalizado ainda',
-                    // Id e nome vão para o detalhe, que busca os dados reais.
-                    onTap: latest == null
-                        ? _showSoon
-                        : () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => SurveyDetailsScreen(
-                                  surveyId: latest.id,
-                                  surveyName: latest.name,
-                                ),
+                  final Survey? finished = snapshot.data;
+                  if (finished == null ||
+                      finished.deleted ||
+                      finished.status != SurveyStatus.finished) {
+                    // Sem levantamento finalizado, o card não ocupa espaço.
+                    return const SizedBox.shrink();
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 16),
+                      _SurveyStatusCard(
+                        label: 'Último levantamento',
+                        value: finished.name,
+                        // Id e nome vão para o detalhe, que busca os dados reais.
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => SurveyDetailsScreen(
+                                surveyId: finished.id,
+                                surveyName: finished.name,
                               ),
-                            );
-                          },
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                   );
                 },
               ),

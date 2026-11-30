@@ -36,7 +36,44 @@ class SurveyRepository {
     return query.watch();
   }
 
-  /// Levantamento ativo mais recente, usado pelo card "Último levantamento".
+  /// Levantamentos em andamento, do mais recente para o mais antigo.
+  Stream<List<Survey>> watchInProgressSurveys() {
+    final query = _db.select(_db.surveys)
+      ..where(
+        (row) =>
+            row.deleted.equals(false) &
+            row.status.equals(SurveyStatus.inProgress),
+      )
+      ..orderBy([
+        (row) => OrderingTerm.desc(row.updatedAt),
+      ]);
+    return query.watch();
+  }
+
+  /// Último levantamento finalizado, usado pelo card "Último levantamento".
+  Stream<Survey?> watchLatestFinishedSurvey() {
+    final query = _db.select(_db.surveys)
+      ..where(
+        (row) =>
+            row.deleted.equals(false) &
+            row.status.equals(SurveyStatus.finished),
+      )
+      ..orderBy([
+        (row) => OrderingTerm.desc(row.updatedAt),
+      ])
+      ..limit(1);
+    return query.watchSingleOrNull();
+  }
+
+  /// Total de levantamentos ativos (usado no resumo do Perfil).
+  Future<int> countAllSurveys() async {
+    final query = _db.select(_db.surveys)
+      ..where((row) => row.deleted.equals(false));
+    final List<Survey> rows = await query.get();
+    return rows.length;
+  }
+
+  /// Levantamento ativo mais recente, usado como fallback em Medir terreno.
   Future<Survey?> getLatestSurvey() {
     final query = _db.select(_db.surveys)
       ..where((row) => row.deleted.equals(false))
@@ -57,6 +94,8 @@ class SurveyRepository {
   }
 
   /// Cria um levantamento local com id UUID e datas em UTC.
+  ///
+  /// Retorna a linha inserida para que a navegação use o `Survey` real.
   Future<Survey> createSurvey({
     required String name,
     required String description,
@@ -78,10 +117,10 @@ class SurveyRepository {
     return survey;
   }
 
-  /// Atualiza nome/descrição de um levantamento local.
+  /// Atualiza nome/descrição de um levantamento local e retorna a linha salva.
   ///
   /// Como a exclusão é lógica, este método não altera [Survey.deleted].
-  Future<void> updateSurvey(
+  Future<Survey> updateSurvey(
     String id, {
     required String name,
     String? description,
@@ -97,16 +136,22 @@ class SurveyRepository {
       ),
     );
     await _pushById(id);
+
+    final Survey? updated = await getSurveyById(id);
+    if (updated == null) {
+      throw StateError('Levantamento $id não encontrado após a atualização.');
+    }
+    return updated;
   }
 
-  /// Registra a finalização no banco local.
+  /// Marca o levantamento como finalizado no banco local.
   ///
-  /// O schema atual não possui coluna de status; por isso a finalização é
-  /// gravada em `updatedAt` até existir um campo próprio. O registro não é
-  /// excluído: exclusão continua sendo lógica via [softDeleteSurvey].
+  /// O registro não é excluído: exclusão continua sendo lógica via
+  /// [softDeleteSurvey]. A mudança também é enviada ao Supabase quando possível.
   Future<void> finalizeSurvey(String id) async {
     await (_db.update(_db.surveys)..where((row) => row.id.equals(id))).write(
       SurveysCompanion(
+        status: const Value(SurveyStatus.finished),
         updatedAt: Value(DateTime.now().toUtc()),
       ),
     );

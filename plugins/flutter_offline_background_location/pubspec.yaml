@@ -1,0 +1,29 @@
+name: flutter_offline_background_location
+description: Offline background location tracking plugin. Records location when app is closed or without internet.
+version: 1.0.0
+# Replace with your repo URL when available for better discoverability.
+homepage: https://pub.dev/packages/flutter_offline_background_location
+
+environment:
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  path_provider: ^2.1.0
+  sqflite: ^2.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.example.flutter_background_location
+        pluginClass: FlutterBackgroundLocationPlugin
+      ios:
+        pluginClass: FlutterBackgroundLocationPlugin

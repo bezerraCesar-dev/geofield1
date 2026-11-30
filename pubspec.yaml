@@ -49,19 +49,31 @@ dependencies:
   latlong2: ^0.10.1
 
   # Localizacao, permissoes e conectividade.
+  # O plugin grava posições em segundo plano e expõe getLastLocation()/
+  # getLocations(); permission_handler pede a permissão ao usuário.
   flutter_offline_background_location: ^1.0.0
   permission_handler: ^13.0.2
   connectivity_plus: ^7.3.2
 
+  # Leitura pontual da posição atual (centralizar mapa e coletar ponto).
+  # Fixado em 14.0.1: versões >= 14.0.3 puxam dbus ^0.7 e conflitam com
+  # connectivity_plus 7.3.2 (nm 0.6.0 -> dbus ^0.8.0).
+  geolocator: 14.0.1
+
   # Utilitarios.
   uuid: ^4.6.0
   equatable: ^3.0.0
+  image_picker: ^1.2.4
+  # path_provider já era transitivo; declarado explicitamente porque o código
+  # importa diretamente para guardar as fotos no diretório do app.
+  path_provider: ^2.1.6
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   drift_dev: ^2.35.3
   build_runner: ^2.17.1
+  flutter_launcher_icons: ^0.14.4
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -69,6 +81,18 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+
+# O plugin publicado 1.0.0 não compila com o Kotlin do Flutter 3.50 e ainda
+# aplica o KGP antigo. Esta cópia local mantém a mesma API Dart, corrige o
+# `arrayOf` em LocationTrackingService.kt e usa o KGP do próprio projeto.
+dependency_overrides:
+  flutter_offline_background_location:
+    path: plugins/flutter_offline_background_location
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/logo.png"
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

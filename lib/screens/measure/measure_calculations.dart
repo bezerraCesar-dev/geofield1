@@ -1,12 +1,23 @@
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
-// Cálculos locais usados por Medir terreno e Detalhes do levantamento.
-//
-// As coordenadas são tratadas como pares (longitude, latitude) em um plano
-// simples. Não há conversão para metros: os valores servem apenas para
-// comparação entre levantamentos enquanto o GPS real não é integrado.
+import '../../services/geo_calculation_service.dart';
 
-/// Área do polígono por Shoelace/Gauss.
+export '../../services/geo_calculation_service.dart'
+    show
+        MeasurementResult,
+        calculateArea,
+        calculateCenter,
+        calculateDistance,
+        calculatePerimeter,
+        measurePolygon,
+        squareMetersToHectares;
+
+// As funções com Offset permanecem apenas para compatibilidade com a tela
+// histórica e com testes antigos. As telas ativas usam diretamente
+// `geo_calculation_service.dart`.
+
+/// Área do polígono por Shoelace/Gauss (legado, sem unidade física).
 double polygonArea(List<Offset> points) {
   if (points.length < 3) return 0;
   double sum = 0;
@@ -18,8 +29,7 @@ double polygonArea(List<Offset> points) {
   return (sum / 2).abs();
 }
 
-/// Soma das distâncias euclidianas. Com 2 pontos, é a distância entre eles
-/// (não vai e volta). Com 3 ou mais, o polígono é fechado.
+/// Soma das distâncias euclidianas (legado, sem unidade física).
 double polygonPerimeter(List<Offset> points) {
   if (points.length < 2) return 0;
   if (points.length == 2) return (points[1] - points[0]).distance;
@@ -29,3 +39,13 @@ double polygonPerimeter(List<Offset> points) {
   }
   return total;
 }
+
+/// Wrapper mantido para os testes históricos; usa o serviço geodésico.
+double geodesicDistanceMeters(LatLng a, LatLng b) => calculateDistance(a, b);
+
+/// Wrapper mantido para os testes históricos; usa o serviço geodésico.
+double geodesicPerimeterMeters(List<LatLng> points) =>
+    calculatePerimeter(points);
+
+/// Wrapper mantido para os testes históricos; usa o serviço geodésico.
+double sphericalAreaSquareMeters(List<LatLng> points) => calculateArea(points);

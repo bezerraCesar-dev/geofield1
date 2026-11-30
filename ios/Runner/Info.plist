@@ -4,6 +4,14 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<!-- image_picker: textos exigidos pela Apple para câmera e galeria. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Usamos a câmera para registrar fotos do levantamento.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Usamos a galeria para escolher fotos do levantamento.</string>
+	<!-- geolocator: leitura pontual da posição para centralizar o mapa e coletar pontos. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Usamos sua localização para centralizar o mapa e registrar pontos do levantamento.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

@@ -4,6 +4,17 @@ import 'package:syncable/syncable.dart';
 
 import '../data/app_database.dart';
 
+/// Valores possíveis para [Survey.status].
+///
+/// Definidos na decisão do usuário; não vieram do Figma. O valor padrão
+/// preserva os levantamentos já existentes como em andamento.
+class SurveyStatus {
+  const SurveyStatus._();
+
+  static const String inProgress = 'in_progress';
+  static const String finished = 'finished';
+}
+
 /// Levantamento. A exclusão é lógica via [deleted], nunca física.
 class Survey extends Equatable implements Syncable {
   const Survey({
@@ -14,6 +25,7 @@ class Survey extends Equatable implements Syncable {
     required this.createdAt,
     required this.updatedAt,
     required this.deleted,
+    this.status = SurveyStatus.inProgress,
   });
 
   factory Survey.fromJson(Map<String, dynamic> json) {
@@ -25,6 +37,7 @@ class Survey extends Equatable implements Syncable {
       createdAt: _parseDate(json['created_at']),
       updatedAt: _parseDate(json['updated_at']),
       deleted: json['deleted'] as bool? ?? false,
+      status: _parseStatus(json['status']),
     );
   }
 
@@ -39,6 +52,7 @@ class Survey extends Equatable implements Syncable {
   final DateTime updatedAt;
   @override
   final bool deleted;
+  final String status;
 
   @override
   List<Object?> get props => [
@@ -49,6 +63,7 @@ class Survey extends Equatable implements Syncable {
         createdAt,
         updatedAt,
         deleted,
+        status,
       ];
 
   @override
@@ -64,6 +79,7 @@ class Survey extends Equatable implements Syncable {
         'created_at': createdAt.toUtc().toIso8601String(),
         'updated_at': updatedAt.toUtc().toIso8601String(),
         'deleted': deleted,
+        'status': status,
       };
 
   @override
@@ -76,6 +92,7 @@ class Survey extends Equatable implements Syncable {
       createdAt: createdAt,
       updatedAt: updatedAt,
       deleted: Value(deleted),
+      status: Value(status),
     );
   }
 }
@@ -84,4 +101,10 @@ DateTime _parseDate(Object? value) {
   if (value is DateTime) return value.toUtc();
   if (value is String) return DateTime.parse(value).toUtc();
   throw FormatException('Data inválida recebida do backend.', value);
+}
+
+/// Linhas antigas podem chegar sem `status` durante a migração remota.
+String _parseStatus(Object? value) {
+  if (value == SurveyStatus.finished) return SurveyStatus.finished;
+  return SurveyStatus.inProgress;
 }

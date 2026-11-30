@@ -38,13 +38,26 @@ class PointRepository {
     return query.watch();
   }
 
+  /// Total de pontos ativos de todos os levantamentos (usado no Perfil).
+  Future<int> countAllPoints() async {
+    final query = _db.select(_db.points)
+      ..where((row) => row.deleted.equals(false));
+    final List<SurveyPoint> rows = await query.get();
+    return rows.length;
+  }
+
   /// Insere um ponto. `source` deve ser `manual` ou `automatic`.
+  ///
+  /// `accuracy` é anulável: pontos digitados ou escolhidos no mapa não têm
+  /// precisão estimada pelo dispositivo. `capturedAt` permite preservar o
+  /// instante informado pelo GPS; sem ele, usa o momento da gravação.
   Future<SurveyPoint> addPoint({
     required String surveyId,
     required double lat,
     required double lng,
-    required double accuracy,
+    double? accuracy,
     required String source,
+    DateTime? capturedAt,
   }) async {
     final DateTime now = DateTime.now().toUtc();
     final SurveyPoint point = SurveyPoint(
@@ -55,7 +68,7 @@ class PointRepository {
       longitude: lng,
       accuracy: accuracy,
       source: source,
-      capturedAt: now,
+      capturedAt: (capturedAt ?? now).toUtc(),
       createdAt: now,
       updatedAt: now,
       deleted: false,

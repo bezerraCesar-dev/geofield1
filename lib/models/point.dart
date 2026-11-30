@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:equatable/equatable.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:syncable/syncable.dart';
 
 import '../data/app_database.dart';
@@ -53,6 +54,9 @@ class SurveyPoint extends Equatable implements Syncable {
   final DateTime updatedAt;
   @override
   final bool deleted;
+
+  /// Converte para o tipo geodésico usado pelos cálculos e pelo mapa.
+  LatLng toLatLng() => LatLng(latitude, longitude);
 
   @override
   List<Object?> get props => [

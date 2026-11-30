@@ -22,18 +22,28 @@ const Color _colorOnPrimary = Color(0xFFFFFFFF);
 const Color _colorDanger = Color(0xFFE74C3C);
 
 /// Formulário de criação e edição de levantamento, 100% local (Drift).
+///
+/// Ao salvar, retorna o [Survey] persistido para que a tela chamadora possa
+/// abrir diretamente o detalhe ou o fluxo de medição com o id correto.
 class SurveyFormScreen extends StatefulWidget {
-  const SurveyFormScreen({super.key, this.surveyToEdit});
+  const SurveyFormScreen({
+    super.key,
+    this.surveyToEdit,
+    this.surveyRepository,
+  });
 
   /// Quando informado, o formulário entra no modo edição.
   final Survey? surveyToEdit;
+
+  /// Repositório injetável para testes. Na aplicação, usa o banco local.
+  final SurveyRepository? surveyRepository;
 
   @override
   State<SurveyFormScreen> createState() => _SurveyFormScreenState();
 }
 
 class _SurveyFormScreenState extends State<SurveyFormScreen> {
-  final SurveyRepository _repository = SurveyRepository(appDatabase);
+  late final SurveyRepository _repository;
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
@@ -46,6 +56,7 @@ class _SurveyFormScreenState extends State<SurveyFormScreen> {
   @override
   void initState() {
     super.initState();
+    _repository = widget.surveyRepository ?? SurveyRepository(appDatabase);
     final Survey? survey = widget.surveyToEdit;
     if (survey != null) {
       _nameController.text = survey.name;
@@ -67,13 +78,14 @@ class _SurveyFormScreenState extends State<SurveyFormScreen> {
     setState(() => _isLoading = true);
     try {
       final Survey? survey = widget.surveyToEdit;
+      final Survey savedSurvey;
       if (survey == null) {
-        await _repository.createSurvey(
+        savedSurvey = await _repository.createSurvey(
           name: _nameController.text.trim(),
           description: _descriptionController.text,
         );
       } else {
-        await _repository.updateSurvey(
+        savedSurvey = await _repository.updateSurvey(
           survey.id,
           name: _nameController.text.trim(),
           description: _descriptionController.text,
@@ -82,7 +94,7 @@ class _SurveyFormScreenState extends State<SurveyFormScreen> {
       if (!mounted) return;
       setState(() => _isLoading = false);
       _didPop = true;
-      Navigator.of(context).pop(true);
+      Navigator.of(context).pop<Survey?>(savedSurvey);
     } finally {
       if (mounted && !_didPop) {
         setState(() => _isLoading = false);
@@ -136,7 +148,9 @@ class _SurveyFormScreenState extends State<SurveyFormScreen> {
 
     await _repository.softDeleteSurvey(survey.id);
     if (!mounted) return;
-    Navigator.of(context).pop(true);
+    // A exclusão lógica não produz um Survey para navegação: retorna null e
+    // mantém o fluxo anterior de voltar para a lista.
+    Navigator.of(context).pop<Survey?>(null);
   }
 
   String? _validateName(String? value) {

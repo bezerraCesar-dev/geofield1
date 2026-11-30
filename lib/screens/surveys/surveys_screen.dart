@@ -44,12 +44,15 @@ class _SurveysScreenState extends State<SurveysScreen> {
   }
 
   Future<void> _openForm({Survey? survey}) async {
-    await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
+    final Survey? saved = await Navigator.of(context).push<Survey?>(
+      MaterialPageRoute<Survey?>(
         builder: (_) => SurveyFormScreen(surveyToEdit: survey),
       ),
     );
-    // O StreamBuilder observa o Drift; não é necessário recarregar a lista.
+    if (saved == null || !mounted) return;
+
+    // Criação e edição bem-sucedidas levam direto ao detalhe do levantamento.
+    _openDetails(saved);
   }
 
   void _openDetails(Survey survey) {

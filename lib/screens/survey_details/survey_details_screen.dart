@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/app_database.dart';
@@ -5,9 +8,11 @@ import '../../data/repositories/point_repository.dart';
 import '../../data/repositories/survey_repository.dart';
 import '../../models/point.dart';
 import '../../models/survey.dart';
-import '../measure/measure_calculations.dart';
+import '../../services/export_service.dart';
+import '../../services/geo_calculation_service.dart';
 import '../notes/notes_screen.dart';
 import '../photo/photo_screen.dart';
+import '../survey_map_view/survey_map_view_screen.dart';
 
 // Tokens de DESIGN.md; valores que só existem no print 7 estão marcados
 // no ponto de uso.
@@ -39,6 +44,7 @@ class SurveyDetailsScreen extends StatefulWidget {
 class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
   final SurveyRepository _surveyRepository = SurveyRepository(appDatabase);
   final PointRepository _pointRepository = PointRepository(appDatabase);
+  final ExportService _exportService = ExportService();
 
   Survey? _survey;
   List<SurveyPoint> _points = const <SurveyPoint>[];
@@ -78,6 +84,10 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
     return count == 1 ? '1 ponto coletado' : '$count pontos coletados';
   }
 
+  /// Rótulo em pt-BR para o status gravado no Drift.
+  String get _statusLabel =>
+      _survey?.status == SurveyStatus.finished ? 'Finalizado' : 'Em andamento';
+
   /// Formatação manual para não adicionar dependências. Padrão dd/MM/yyyy
   /// definido na descrição da tela.
   String _formatDate(DateTime date) {
@@ -87,21 +97,38 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
     return '$day/$month/${local.year}';
   }
 
-  /// Os cálculos usam longitude como x e latitude como y. Não há conversão
-  /// para metros; por isso o valor é exibido sem unidade inventada.
-  List<Offset> get _offsets => _points
-      .map((point) => Offset(point.longitude, point.latitude))
+  /// Pontos na ordem em que foram capturados, já no formato exigido por
+  /// latlong2 (latitude, longitude).
+  List<LatLng> get _latLngs => _points
+      .map((point) => LatLng(point.latitude, point.longitude))
       .toList(growable: false);
 
-  String _formatNumber(double value) =>
-      value.toStringAsFixed(2).replaceAll('.', ',');
+  // Formatação manual em pt-BR, sem adicionar dependência de intl.
+  String _formatNumber(double value, [int digits = 1]) =>
+      value.toStringAsFixed(digits).replaceAll('.', ',');
 
-  void _showSoon(BuildContext context) {
+  /// Exporta o levantamento aberto para CSV no dispositivo.
+  Future<void> _exportCsv() async {
+    final String? surveyId = widget.surveyId;
+    if (surveyId == null) {
+      _showMessage('Nenhum levantamento selecionado para exportar.');
+      return;
+    }
+    try {
+      final File file = await _exportService.exportSurvey(surveyId);
+      _showMessage('CSV salvo em ${file.path.split(RegExp(r'[\\/]')).last}.');
+    } catch (_) {
+      _showMessage('Não foi possível exportar o CSV. Tente novamente.');
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Text(
-          'Em breve',
-          style: TextStyle(
+          message,
+          style: const TextStyle(
             color: _colorOnPrimary,
             fontSize: 14,
             fontWeight: FontWeight.w400,
@@ -129,10 +156,28 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
     );
   }
 
+  /// Abre o mapa somente de leitura com os pontos deste levantamento.
+  void _openMapView(BuildContext context) {
+    final String? id = widget.surveyId;
+    if (id == null) {
+      _showMessage('Nenhum levantamento selecionado para ver no mapa.');
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SurveyMapViewScreen(
+          surveyId: id,
+          surveyName: _surveyName,
+          surveyRepository: _surveyRepository,
+          pointRepository: _pointRepository,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final double area = polygonArea(_offsets);
-    final double perimeter = polygonPerimeter(_offsets);
+    final MeasurementResult measurement = measurePolygon(_latLngs);
 
     return Scaffold(
       backgroundColor: _colorBackground,
@@ -147,7 +192,7 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SizedBox(height: 16),
-                    const _DetailsHeader(),
+                    _DetailsHeader(statusLabel: _statusLabel),
                     const SizedBox(height: 24),
                     if (_isLoading)
                       // Texto estático: um indicador circular animado dentro
@@ -166,6 +211,7 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
                     else ...[
                       _SurveySummaryCard(
                         name: _surveyName,
+                        statusLabel: _statusLabel,
                         dateLabel: _survey == null
                             ? 'Data não informada'
                             : _formatDate(_survey!.createdAt),
@@ -181,8 +227,11 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
                       ),
                       const SizedBox(height: 12),
                       _MeasurementCard(
-                        areaLabel: _formatNumber(area),
-                        perimeterLabel: _formatNumber(perimeter),
+                        areaLabel: '${_formatNumber(measurement.areaSquareMeters)} m²',
+                        areaHectaresLabel:
+                            '${_formatNumber(measurement.areaHectares, 3)} ha',
+                        perimeterLabel:
+                            '${_formatNumber(measurement.perimeterMeters)} m',
                       ),
                       const SizedBox(height: 24),
                       const Text(
@@ -206,11 +255,13 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
                 ),
               ),
             ),
+            // Não há botão "Finalizar" neste rodapé. Quando existir, ele deve
+            // ser ocultado ou desabilitado quando _survey?.status for finished.
             _DetailsFooter(
-              onMapTap: () => _showSoon(context),
+              onMapTap: () => _openMapView(context),
               onPhotosTap: () => _openPhotos(context),
               onNotesTap: () => _openNotes(context),
-              onExportTap: () => _showSoon(context),
+              onExportTap: _exportCsv,
             ),
           ],
         ),
@@ -220,7 +271,9 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
 }
 
 class _DetailsHeader extends StatelessWidget {
-  const _DetailsHeader();
+  const _DetailsHeader({required this.statusLabel});
+
+  final String statusLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -237,11 +290,11 @@ class _DetailsHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 4),
-        const Expanded(
+        Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              const Text(
                 'Detalhes do levantamento',
                 style: TextStyle(
                   color: _colorText,
@@ -251,7 +304,7 @@ class _DetailsHeader extends StatelessWidget {
               ),
               SizedBox(height: 4),
               Text(
-                'Levantamento finalizado',
+                statusLabel,
                 style: TextStyle(
                   color: _colorSecondary,
                   fontSize: 12,
@@ -267,9 +320,14 @@ class _DetailsHeader extends StatelessWidget {
 }
 
 class _SurveySummaryCard extends StatelessWidget {
-  const _SurveySummaryCard({required this.name, required this.dateLabel});
+  const _SurveySummaryCard({
+    required this.name,
+    required this.statusLabel,
+    required this.dateLabel,
+  });
 
   final String name;
+  final String statusLabel;
   final String dateLabel;
 
   @override
@@ -291,6 +349,16 @@ class _SurveySummaryCard extends StatelessWidget {
                   style: const TextStyle(
                     color: _colorText,
                     fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                // Rótulos definidos na decisão do usuário; não vieram do Figma.
+                Text(
+                  statusLabel,
+                  style: const TextStyle(
+                    color: _colorPrimary,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -349,10 +417,12 @@ class _SurveySummaryCard extends StatelessWidget {
 class _MeasurementCard extends StatelessWidget {
   const _MeasurementCard({
     required this.areaLabel,
+    required this.areaHectaresLabel,
     required this.perimeterLabel,
   });
 
   final String areaLabel;
+  final String areaHectaresLabel;
   final String perimeterLabel;
 
   @override
@@ -385,6 +455,15 @@ class _MeasurementCard extends StatelessWidget {
                     color: _colorText,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  areaHectaresLabel,
+                  style: const TextStyle(
+                    color: _colorSecondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ],
