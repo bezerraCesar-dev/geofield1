@@ -48,25 +48,27 @@ dependencies:
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
 
-  # Localizacao, permissoes e conectividade.
-  # O plugin grava posições em segundo plano e expõe getLastLocation()/
-  # getLocations(); permission_handler pede a permissão ao usuário.
-  flutter_offline_background_location: ^1.0.0
-  permission_handler: ^13.0.2
+  # Conectividade. Localização e captura por celular foram removidas: o app
+  # trabalha apenas com coordenadas importadas de equipamento profissional.
   connectivity_plus: ^7.3.2
-
-  # Leitura pontual da posição atual (centralizar mapa e coletar ponto).
-  # Fixado em 14.0.1: versões >= 14.0.3 puxam dbus ^0.7 e conflitam com
-  # connectivity_plus 7.3.2 (nm 0.6.0 -> dbus ^0.8.0).
-  geolocator: 14.0.1
 
   # Utilitarios.
   uuid: ^4.6.0
   equatable: ^3.0.0
   image_picker: ^1.2.4
+
+  # Importacao de levantamentos profissionais (CSV/TXT + CRS).
+  # file_picker 13.4.1 exige Flutter >=3.38 e Dart >=3.10 <4; compativel com
+  # Flutter 3.50.1 / Dart 3.14.0. csv 8.0.0 exige Dart ^3.10.1.
+  # proj4dart 3.0.0 exige Dart >=3.0 <4; exige registrar explicitamente os
+  # EPSG usados porque apenas 4326/4269/3857 vem predefinido.
+  file_picker: ^13.4.1
+  csv: ^8.0.0
+  proj4dart: ^3.0.0
   # path_provider já era transitivo; declarado explicitamente porque o código
   # importa diretamente para guardar as fotos no diretório do app.
   path_provider: ^2.1.6
+  share_plus: ^13.3.1
 
 dev_dependencies:
   flutter_test:
@@ -81,13 +83,6 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
-
-# O plugin publicado 1.0.0 não compila com o Kotlin do Flutter 3.50 e ainda
-# aplica o KGP antigo. Esta cópia local mantém a mesma API Dart, corrige o
-# `arrayOf` em LocationTrackingService.kt e usa o KGP do próprio projeto.
-dependency_overrides:
-  flutter_offline_background_location:
-    path: plugins/flutter_offline_background_location
 
 flutter_launcher_icons:
   android: true

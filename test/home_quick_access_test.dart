@@ -5,7 +5,7 @@ import 'package:geofield/data/app_database.dart';
 import 'package:geofield/data/repositories/survey_repository.dart';
 import 'package:geofield/models/survey.dart';
 import 'package:geofield/screens/home/home_screen.dart';
-import 'package:geofield/screens/measure/measure_screen.dart';
+import 'package:geofield/screens/import/import_coordinates_screen.dart';
 import 'package:geofield/screens/notes/notes_screen.dart';
 import 'package:geofield/screens/photo/photo_screen.dart';
 
@@ -85,24 +85,34 @@ Future<void> _tapQuickAccess(WidgetTester tester, String label) async {
 }
 
 void main() {
-  testWidgets('Medir terreno usa o levantamento em andamento da Home',
+  testWidgets('Acesso rápido começa por Importar coordenadas e não exporta CSV',
       (tester) async {
     await _pumpHome(
       tester,
-      repository: _FakeSurveyRepository(
-        inProgress: <Survey>[_activeSurvey()],
-      ),
+      repository: _FakeSurveyRepository(inProgress: const <Survey>[]),
     );
 
-    await _tapQuickAccess(tester, 'Medir terreno');
-
-    expect(
+    const Set<String> quickAccessTitles = <String>{
+      'Importar coordenadas',
+      'Registrar anotações',
+      'Fotografar',
+    };
+    final List<Text> titles = tester.widgetList<Text>(
       find.byWidgetPredicate(
         (Widget widget) =>
-            widget is MeasureScreen && widget.initialSurveyId == 'ativo-1',
+            widget is Text && quickAccessTitles.contains(widget.data),
       ),
-      findsOneWidget,
+    ).toList();
+
+    expect(
+      titles.map((Text text) => text.data).toList(),
+      <String>[
+        'Importar coordenadas',
+        'Registrar anotações',
+        'Fotografar',
+      ],
     );
+    expect(find.text('Exportar CSV'), findsNothing);
   });
 
   testWidgets('Anotações e fotos recebem o surveyId do levantamento ativo',
@@ -134,7 +144,29 @@ void main() {
     );
   });
 
-  testWidgets('Sem levantamento ativo, a Home cria um e abre Medir terreno',
+  testWidgets('Importar coordenadas usa o levantamento em andamento da Home',
+      (tester) async {
+    await _pumpHome(
+      tester,
+      repository: _FakeSurveyRepository(
+        inProgress: <Survey>[_activeSurvey()],
+      ),
+    );
+
+    await _tapQuickAccess(tester, 'Importar coordenadas');
+
+    expect(
+      find.byWidgetPredicate(
+        (Widget widget) =>
+            widget is ImportCoordinatesScreen &&
+            widget.surveyId == 'ativo-1' &&
+            widget.surveyName == 'Terreno ativo',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Sem levantamento ativo, a Home cria um e abre a importação',
       (tester) async {
     await _pumpHome(
       tester,
@@ -151,7 +183,7 @@ void main() {
       ),
     );
 
-    await _tapQuickAccess(tester, 'Medir terreno');
+    await _tapQuickAccess(tester, 'Importar coordenadas');
     expect(find.text('Novo levantamento'), findsOneWidget);
 
     await tester.enterText(
@@ -164,8 +196,8 @@ void main() {
     expect(
       find.byWidgetPredicate(
         (Widget widget) =>
-            widget is MeasureScreen &&
-            widget.initialSurveyId == 'criado-pela-home',
+            widget is ImportCoordinatesScreen &&
+            widget.surveyId == 'criado-pela-home',
       ),
       findsOneWidget,
     );

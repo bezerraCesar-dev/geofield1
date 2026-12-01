@@ -6,9 +6,7 @@ plugins {
 
 android {
     namespace = "com.example.geofield"
-    // permission_handler_android 14.1.1 exige compileSdk 37.
-    // O SDK 37 já está instalado; flutter.compileSdkVersion ainda retorna 36.
-    compileSdk = 37
+    compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

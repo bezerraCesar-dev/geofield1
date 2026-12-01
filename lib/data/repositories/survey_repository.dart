@@ -73,7 +73,7 @@ class SurveyRepository {
     return rows.length;
   }
 
-  /// Levantamento ativo mais recente, usado como fallback em Medir terreno.
+  /// Levantamento mais recente, ordenado pela última atualização.
   Future<Survey?> getLatestSurvey() {
     final query = _db.select(_db.surveys)
       ..where((row) => row.deleted.equals(false))

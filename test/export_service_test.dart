@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:geofield/models/import_batch.dart';
 import 'package:geofield/models/note.dart';
 import 'package:geofield/models/photo.dart';
 import 'package:geofield/models/point.dart';
@@ -34,6 +36,55 @@ SurveyPoint _point(double lat, double lng) {
     capturedAt: DateTime.utc(2026, 1, 1, 14),
     createdAt: DateTime.utc(2026, 1, 1, 14),
     updatedAt: DateTime.utc(2026, 1, 1, 14),
+    deleted: false,
+  );
+}
+
+SurveyPoint _importedPoint() {
+  final DateTime at = DateTime.utc(2026, 1, 1, 15);
+  return SurveyPoint(
+    id: 'imp-1',
+    userId: null,
+    surveyId: 'lev-1',
+    latitude: -8.05,
+    longitude: -34.90,
+    accuracy: null,
+    source: PointSource.imported,
+    capturedAt: at,
+    createdAt: at,
+    updatedAt: at,
+    deleted: false,
+    sequence: 7,
+    pointCode: 'A-01',
+    pointId: 'marco-1',
+    description: 'Marco de limite',
+    elevation: 12.5,
+    originalEasting: 500000,
+    originalNorthing: 10000000,
+    sourceCrs: 'EPSG:32725',
+    sourceUnit: 'metro',
+    equipmentAccuracy: 0.05,
+    equipmentQuality: 'A',
+    importBatchId: 'batch-1',
+    sourceRow: 4,
+  );
+}
+
+ImportBatch _batch() {
+  final DateTime at = DateTime.utc(2026, 1, 1, 15);
+  return ImportBatch(
+    id: 'batch-1',
+    userId: null,
+    surveyId: 'lev-1',
+    fileName: 'pontos.csv',
+    fileExtension: 'csv',
+    storedFilePath: 'geofield-imports/batch-1/pontos.csv',
+    settingsJson: jsonEncode(<String, dynamic>{'coordinate_order': 'eastNorth'}),
+    importedCount: 1,
+    skippedCount: 0,
+    warningCount: 0,
+    createdAt: at,
+    updatedAt: at,
     deleted: false,
   );
 }
@@ -106,6 +157,53 @@ void main() {
       expect(lines[1], contains('P01'));
       expect(lines[1], contains('finished'));
       expect(lines[1], contains(kGpsAccuracyNotice));
+    });
+
+    test('preserva rastreabilidade do ponto importado sem aviso de GPS', () {
+      final String csv = service.buildCsv(<SurveyExportData>[
+        SurveyExportData(
+          survey: _survey(),
+          points: <SurveyPoint>[_importedPoint()],
+          notes: const <Note>[],
+          photos: const <Photo>[],
+          batches: <ImportBatch>[_batch()],
+        ),
+      ]);
+      final List<String> lines = csv.trim().split('\n');
+      final List<String> header = lines.first.split(',');
+      final String row = lines[1];
+
+      // As 15 colunas históricas permanecem nas mesmas posições.
+      expect(header.sublist(0, 15), <String>[
+        'levantamento_id',
+        'levantamento',
+        'status',
+        'criado_em',
+        'ponto',
+        'latitude',
+        'longitude',
+        'precisao_m',
+        'origem',
+        'capturado_em',
+        'area_m2',
+        'perimetro_m',
+        'anotacoes',
+        'fotos',
+        'aviso_precisao_gps',
+      ]);
+      expect(row, contains('A-01'));
+      expect(row, contains('Marco de limite'));
+      expect(row, contains('12.500'));
+      expect(row, contains('500000.000000'));
+      expect(row, contains('10000000.000000'));
+      expect(row, contains('EPSG:32725'));
+      expect(row, contains('eastNorth'));
+      expect(row, contains('pontos.csv'));
+      expect(row, contains('batch-1'));
+      expect(row, contains('0.050'));
+      expect(row, contains(kImportedCoordinateNotice));
+      expect(row, isNot(contains(kGpsAccuracyNotice)));
+      expect(row, contains('Planar (CRS projetado em metros)'));
     });
 
     test('inclui anotações e fotos agregadas com escape', () {

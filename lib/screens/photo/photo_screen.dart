@@ -23,7 +23,7 @@ const Color _colorOnPrimary = Color(0xFFFFFFFF);
 
 /// Tela única de fotos do app (prints 5 e 6), agora com câmera real e
 /// persistência local. `CameraScreen` foi removida; esta é a tela usada pela
-/// Home, por Medir terreno e pelos detalhes do levantamento.
+/// Home e pelos detalhes do levantamento.
 ///
 /// As fotos ficam apenas no dispositivo: o Drift guarda o caminho do arquivo.
 /// Não há upload para Supabase Storage.

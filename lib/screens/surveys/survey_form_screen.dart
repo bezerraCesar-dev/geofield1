@@ -4,15 +4,10 @@ import '../../data/app_database.dart';
 import '../../data/repositories/survey_repository.dart';
 import '../../models/survey.dart';
 
-// Tokens de DESIGN.md: #f7f7f2 (fundo), #e2e7e2, #18583d, #1f2723,
-// #68716c, #ffffff, 24 px de margem, rótulo 12 px, botão 56 px/raio 28,
-// título 20 px semibold.
-//
-// O fundo #e2e7e2 do campo, a altura 56 px e o raio 12 px vêm da descrição:
-// o DESIGN.md traz #edf1ea/64 px/raio 4 px para o campo de login original.
-// O placeholder de 15 px também vem da descrição (DESIGN.md traz 16 px).
-//
-// #e74c3c para exclusão não existe no DESIGN.md: vem da descrição recebida.
+// Tokens de DESIGN.md: #f7f7f2, #e2e7e2, #18583d, #1f2723, #68716c,
+// #ffffff, 24 px de margem, rótulo 12 px, botão 56 px/raio 28, título 20 px.
+// Campo #e2e7e2/56 px/raio 12, placeholder 15 px e #e74c3c (exclusão) vêm
+// da descrição; o DESIGN.md traz #edf1ea/64 px/raio 4 e 16 px.
 const Color _colorBackground = Color(0xFFF7F7F2);
 const Color _colorField = Color(0xFFE2E7E2);
 const Color _colorPrimary = Color(0xFF18583D);
@@ -23,14 +18,10 @@ const Color _colorDanger = Color(0xFFE74C3C);
 
 /// Formulário de criação e edição de levantamento, 100% local (Drift).
 ///
-/// Ao salvar, retorna o [Survey] persistido para que a tela chamadora possa
-/// abrir diretamente o detalhe ou o fluxo de medição com o id correto.
+/// Ao salvar, retorna o [Survey] persistido para a tela chamadora abrir o
+/// detalhe com o id correto.
 class SurveyFormScreen extends StatefulWidget {
-  const SurveyFormScreen({
-    super.key,
-    this.surveyToEdit,
-    this.surveyRepository,
-  });
+  const SurveyFormScreen({super.key, this.surveyToEdit, this.surveyRepository});
 
   /// Quando informado, o formulário entra no modo edição.
   final Survey? surveyToEdit;
@@ -362,9 +353,7 @@ class _PrimaryButton extends StatelessWidget {
         backgroundColor: _colorPrimary,
         foregroundColor: _colorOnPrimary,
         minimumSize: const Size.fromHeight(56),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         textStyle: const TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.w600,
@@ -395,9 +384,7 @@ class _DeleteButton extends StatelessWidget {
         foregroundColor: _colorDanger,
         side: const BorderSide(color: _colorDanger),
         minimumSize: const Size.fromHeight(56),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         textStyle: const TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.w600,

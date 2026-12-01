@@ -8,15 +8,10 @@ import '../../models/survey.dart';
 import '../survey_details/survey_details_screen.dart';
 import 'survey_form_screen.dart';
 
-// Tokens de DESIGN.md: #f7f7f2 (fundo), #1f2723 (texto primário),
-// #68716c (texto secundário), #e2e7e2 (borda), #18583d (destaque),
-// #edf1ea e 24 px de margem.
-//
-// A composição do card (#edf1ea + borda #e2e7e2 + raio 12 + padding 16)
-// vem da descrição: o DESIGN.md traz #edf1ea como fundo de campo e #e2e7e2
-// como borda, mas não define esse card.
-// Título 20 px semibold, data 11 px e texto vazio 14 px vêm de DESIGN.md;
-// descrição 13 px #68716c e formatação dd/MM/yyyy vêm da descrição.
+// Tokens de DESIGN.md: #f7f7f2, #1f2723, #68716c, #e2e7e2, #18583d,
+// #edf1ea e 24 px de margem. Card (#edf1ea + borda #e2e7e2, raio 12,
+// padding 16), descrição 13 px e data dd/MM/yyyy vêm da descrição;
+// título 20 px, data 11 px e texto vazio 14 px vêm do DESIGN.md.
 const Color _colorBackground = Color(0xFFF7F7F2);
 const Color _colorCard = Color(0xFFEDF1EA);
 const Color _colorBorder = Color(0xFFE2E7E2);
@@ -58,10 +53,8 @@ class _SurveysScreenState extends State<SurveysScreen> {
   void _openDetails(Survey survey) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => SurveyDetailsScreen(
-          surveyId: survey.id,
-          surveyName: survey.name,
-        ),
+        builder: (_) =>
+            SurveyDetailsScreen(surveyId: survey.id, surveyName: survey.name),
       ),
     );
   }
@@ -283,7 +276,8 @@ class _SurveyCard extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          if (description != null && description.isNotEmpty) ...[
+                          if (description != null &&
+                              description.isNotEmpty) ...[
                             const SizedBox(height: 4),
                             Text(
                               description,

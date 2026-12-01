@@ -1,6 +1,6 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
-import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/app_database.dart';
@@ -8,8 +8,12 @@ import '../../data/repositories/point_repository.dart';
 import '../../data/repositories/survey_repository.dart';
 import '../../models/point.dart';
 import '../../models/survey.dart';
+import '../../models/import/import_preview.dart';
+import '../../services/csv_share_service.dart';
 import '../../services/export_service.dart';
 import '../../services/geo_calculation_service.dart';
+import '../../services/survey_measurement_service.dart';
+import '../import/import_coordinates_screen.dart';
 import '../notes/notes_screen.dart';
 import '../photo/photo_screen.dart';
 import '../survey_map_view/survey_map_view_screen.dart';
@@ -25,10 +29,19 @@ const Color _colorText = Color(0xFF1F2723);
 const Color _colorSecondary = Color(0xFF68716C);
 const Color _colorOnPrimary = Color(0xFFFFFFFF);
 
-/// Tela "Detalhes do levantamento" do print 7, agora com nome, data e pontos
-/// vindos do Drift. Mapa e exportação seguem sem implementação.
+/// Tela "Detalhes do levantamento" do print 7, com nome, data e pontos vindos
+/// do Drift. O mapa é somente de leitura e a exportação abre a folha nativa de
+/// compartilhamento do dispositivo.
 class SurveyDetailsScreen extends StatefulWidget {
-  const SurveyDetailsScreen({super.key, this.surveyId, this.surveyName});
+  const SurveyDetailsScreen({
+    super.key,
+    this.surveyId,
+    this.surveyName,
+    this.surveyRepository,
+    this.pointRepository,
+    this.exportService,
+    this.csvShareService,
+  });
 
   /// Id do levantamento usado para buscar os dados locais.
   final String? surveyId;
@@ -37,14 +50,30 @@ class SurveyDetailsScreen extends StatefulWidget {
   /// no Drift tem precedência quando disponível.
   final String? surveyName;
 
+  /// Repositório injetável para testes. Na aplicação, usa o banco local.
+  final SurveyRepository? surveyRepository;
+
+  /// Repositório de pontos injetável para testes.
+  final PointRepository? pointRepository;
+
+  /// Serviço de exportação injetável para testes. A exportação só é oferecida
+  /// nos detalhes de um levantamento finalizado.
+  final ExportService? exportService;
+
+  /// Serviço de compartilhamento injetável para testes.
+  final CsvShareService? csvShareService;
+
   @override
   State<SurveyDetailsScreen> createState() => _SurveyDetailsScreenState();
 }
 
 class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
-  final SurveyRepository _surveyRepository = SurveyRepository(appDatabase);
-  final PointRepository _pointRepository = PointRepository(appDatabase);
-  final ExportService _exportService = ExportService();
+  late final SurveyRepository _surveyRepository;
+  late final PointRepository _pointRepository;
+  late final ExportService _exportService;
+  late final CsvShareService _csvShareService;
+  final SurveyMeasurementService _measurementService =
+      const SurveyMeasurementService();
 
   Survey? _survey;
   List<SurveyPoint> _points = const <SurveyPoint>[];
@@ -53,6 +82,12 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
   @override
   void initState() {
     super.initState();
+    _surveyRepository =
+        widget.surveyRepository ?? SurveyRepository(appDatabase);
+    _pointRepository = widget.pointRepository ?? PointRepository(appDatabase);
+    _exportService = widget.exportService ?? ExportService();
+    _csvShareService =
+        widget.csvShareService ?? const SharePlusCsvShareService();
     _loadSurvey();
   }
 
@@ -64,8 +99,9 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
     }
 
     final Survey? survey = await _surveyRepository.getSurveyById(id);
-    final List<SurveyPoint> points =
-        await _pointRepository.watchPointsBySurvey(id).first;
+    final List<SurveyPoint> points = await _pointRepository
+        .watchPointsBySurvey(id)
+        .first;
     if (!mounted) return;
     setState(() {
       _survey = survey;
@@ -75,16 +111,13 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
   }
 
   String get _surveyName =>
-      _survey?.name ??
-      widget.surveyName ??
-      'Levantamento não identificado';
+      _survey?.name ?? widget.surveyName ?? 'Levantamento não identificado';
 
   String get _pointsLabel {
     final int count = _points.length;
     return count == 1 ? '1 ponto coletado' : '$count pontos coletados';
   }
 
-  /// Rótulo em pt-BR para o status gravado no Drift.
   String get _statusLabel =>
       _survey?.status == SurveyStatus.finished ? 'Finalizado' : 'Em andamento';
 
@@ -97,18 +130,14 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
     return '$day/$month/${local.year}';
   }
 
-  /// Pontos na ordem em que foram capturados, já no formato exigido por
-  /// latlong2 (latitude, longitude).
-  List<LatLng> get _latLngs => _points
-      .map((point) => LatLng(point.latitude, point.longitude))
-      .toList(growable: false);
-
-  // Formatação manual em pt-BR, sem adicionar dependência de intl.
   String _formatNumber(double value, [int digits = 1]) =>
       value.toStringAsFixed(digits).replaceAll('.', ',');
 
-  /// Exporta o levantamento aberto para CSV no dispositivo.
-  Future<void> _exportCsv() async {
+  /// Exporta o levantamento aberto e abre a folha nativa de compartilhamento.
+  ///
+  /// O arquivo continua salvo em `geofield-exports`; o compartilhamento é uma
+  /// etapa adicional para escolher WhatsApp, Gmail, Drive etc.
+  Future<void> _exportCsv(ui.Rect? sharePositionOrigin) async {
     final String? surveyId = widget.surveyId;
     if (surveyId == null) {
       _showMessage('Nenhum levantamento selecionado para exportar.');
@@ -116,10 +145,84 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
     }
     try {
       final File file = await _exportService.exportSurvey(surveyId);
-      _showMessage('CSV salvo em ${file.path.split(RegExp(r'[\\/]')).last}.');
+      final CsvShareOutcome outcome = await _csvShareService.shareCsv(
+        file,
+        subject: 'GeoField - $_surveyName',
+        sharePositionOrigin: sharePositionOrigin,
+      );
+      if (!mounted) return;
+      final String fileName = _fileName(file);
+      switch (outcome) {
+        case CsvShareOutcome.shared:
+          _showMessage('CSV pronto para compartilhar.');
+        case CsvShareOutcome.dismissed:
+          _showMessage('Compartilhamento cancelado. CSV salvo em $fileName.');
+        case CsvShareOutcome.unavailable:
+          _showMessage(
+            'Compartilhamento indisponível neste dispositivo. '
+            'CSV salvo em $fileName.',
+          );
+      }
     } catch (_) {
-      _showMessage('Não foi possível exportar o CSV. Tente novamente.');
+      _showMessage('Não foi possível compartilhar o CSV. Tente novamente.');
     }
+  }
+
+  String _fileName(File file) => file.path.split(RegExp(r'[\\/]')).last;
+
+  /// Confirma e registra a finalização do levantamento aberto.
+  ///
+  /// A ação vivia na tela de medição; com a saída dessa tela, os detalhes
+  /// passam a ser o único lugar onde o status é alterado.
+  Future<void> _confirmFinalize() async {
+    final String? surveyId = widget.surveyId;
+    if (surveyId == null) {
+      _showMessage('Nenhum levantamento selecionado para finalizar.');
+      return;
+    }
+
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          backgroundColor: _colorSurface,
+          title: const Text(
+            'Finalizar levantamento?',
+            style: TextStyle(
+              color: _colorText,
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          content: const Text(
+            'Deseja finalizar este levantamento? Ele será marcado como '
+            'finalizado e não aparecerá mais como "em andamento".',
+            style: TextStyle(
+              color: _colorSecondary,
+              fontSize: 14,
+              fontWeight: FontWeight.w400,
+              height: 20 / 14,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Finalizar'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+
+    await _surveyRepository.finalizeSurvey(surveyId);
+    await _loadSurvey();
+    if (!mounted) return;
+    _showMessage('Levantamento finalizado com sucesso.');
   }
 
   void _showMessage(String message) {
@@ -156,6 +259,25 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
     );
   }
 
+  /// Abre o fluxo guiado de importação e recarrega os pontos ao concluir.
+  Future<void> _openImport(BuildContext context) async {
+    final String? id = widget.surveyId;
+    if (id == null) {
+      _showMessage(
+        'Nenhum levantamento selecionado para importar coordenadas.',
+      );
+      return;
+    }
+    final ImportResult? result = await Navigator.of(context)
+        .push<ImportResult?>(
+          MaterialPageRoute<ImportResult?>(
+            builder: (_) =>
+                ImportCoordinatesScreen(surveyId: id, surveyName: _surveyName),
+          ),
+        );
+    if (result != null && mounted) await _loadSurvey();
+  }
+
   /// Abre o mapa somente de leitura com os pontos deste levantamento.
   void _openMapView(BuildContext context) {
     final String? id = widget.surveyId;
@@ -177,7 +299,7 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final MeasurementResult measurement = measurePolygon(_latLngs);
+    final MeasurementResult measurement = _measurementService.measure(_points);
 
     return Scaffold(
       backgroundColor: _colorBackground,
@@ -227,12 +349,34 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
                       ),
                       const SizedBox(height: 12),
                       _MeasurementCard(
-                        areaLabel: '${_formatNumber(measurement.areaSquareMeters)} m²',
+                        areaLabel:
+                            '${_formatNumber(measurement.areaSquareMeters)} m²',
                         areaHectaresLabel:
                             '${_formatNumber(measurement.areaHectares, 3)} ha',
                         perimeterLabel:
                             '${_formatNumber(measurement.perimeterMeters)} m',
                       ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Método: ${measurement.method.label}',
+                        style: const TextStyle(
+                          color: _colorSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                      for (final MeasurementIssue issue
+                          in measurement.issues) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          issue.message,
+                          style: const TextStyle(
+                            color: _colorSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 24),
                       const Text(
                         'Pontos registrados',
@@ -246,7 +390,11 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
                       if (_points.isEmpty)
                         const _EmptyPoints()
                       else
-                        for (int index = 0; index < _points.length; index++) ...[
+                        for (
+                          int index = 0;
+                          index < _points.length;
+                          index++
+                        ) ...[
                           _PointCard(index: index, point: _points[index]),
                           const SizedBox(height: 12),
                         ],
@@ -259,9 +407,13 @@ class _SurveyDetailsScreenState extends State<SurveyDetailsScreen> {
             // ser ocultado ou desabilitado quando _survey?.status for finished.
             _DetailsFooter(
               onMapTap: () => _openMapView(context),
+              onImportTap: () => _openImport(context),
               onPhotosTap: () => _openPhotos(context),
               onNotesTap: () => _openNotes(context),
               onExportTap: _exportCsv,
+              onFinalizeTap: _confirmFinalize,
+              showExport: _survey?.status == SurveyStatus.finished,
+              showFinalize: _survey?.status == SurveyStatus.inProgress,
             ),
           ],
         ),
@@ -585,15 +737,23 @@ class _PointCard extends StatelessWidget {
 class _DetailsFooter extends StatelessWidget {
   const _DetailsFooter({
     required this.onMapTap,
+    required this.onImportTap,
     required this.onPhotosTap,
     required this.onNotesTap,
     required this.onExportTap,
+    required this.onFinalizeTap,
+    required this.showExport,
+    required this.showFinalize,
   });
 
   final VoidCallback onMapTap;
+  final VoidCallback onImportTap;
   final VoidCallback onPhotosTap;
   final VoidCallback onNotesTap;
-  final VoidCallback onExportTap;
+  final Future<void> Function(ui.Rect? origin) onExportTap;
+  final VoidCallback onFinalizeTap;
+  final bool showExport;
+  final bool showFinalize;
 
   @override
   Widget build(BuildContext context) {
@@ -612,6 +772,12 @@ class _DetailsFooter extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           _DetailButton(
+            label: 'Importar coordenadas',
+            icon: Icons.upload_file,
+            onPressed: onImportTap,
+          ),
+          const SizedBox(height: 12),
+          _DetailButton(
             label: 'Ver imagens registradas',
             icon: Icons.photo_library,
             onPressed: onPhotosTap,
@@ -626,16 +792,44 @@ class _DetailsFooter extends StatelessWidget {
                   onPressed: onNotesTap,
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _DetailButton(
-                  label: 'Exportar CSV',
-                  icon: Icons.download,
-                  onPressed: onExportTap,
+              // Exportar CSV só existe aqui, e apenas para levantamento
+              // finalizado: o arquivo gerado é o deste surveyId.
+              if (showExport) ...[
+                const SizedBox(width: 12),
+                Expanded(
+                  // A origem do popover é necessária no iPad (share_plus).
+                  child: Builder(
+                    builder: (BuildContext context) {
+                      return _DetailButton(
+                        label: 'Exportar CSV',
+                        icon: Icons.download,
+                        onPressed: () {
+                          final RenderBox? box =
+                              context.findRenderObject() as RenderBox?;
+                          onExportTap(
+                            box == null
+                                ? null
+                                : box.localToGlobal(ui.Offset.zero) & box.size,
+                          );
+                        },
+                      );
+                    },
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
+          // Finalizar existia apenas na tela de medição. Fora dela, o botão
+          // aparece somente enquanto o levantamento está em andamento.
+          if (showFinalize) ...[
+            const SizedBox(height: 12),
+            _DetailButton(
+              label: 'Finalizar levantamento',
+              icon: Icons.check_circle_outline,
+              filled: true,
+              onPressed: onFinalizeTap,
+            ),
+          ],
         ],
       ),
     );

@@ -25,17 +25,37 @@ class PointRepository {
   final Uuid _uuid;
   final SyncService? _syncService;
 
-  /// Pontos ativos de um levantamento, na ordem em que foram capturados.
+  /// Pontos ativos de um levantamento, na ordem do vértice.
+  ///
+  /// Para pontos importados, [SurveyPoint.sequence] vem da coluna de sequência
+  /// confirmada ou da ordem original das linhas. Pontos antigos têm
+  /// `sequence = 0` e são desempatados por captura/criação, preservando o
+  /// comportamento histórico.
   Stream<List<SurveyPoint>> watchPointsBySurvey(String surveyId) {
     final query = _db.select(_db.points)
       ..where(
         (row) => row.surveyId.equals(surveyId) & row.deleted.equals(false),
       )
       ..orderBy([
+        (row) => OrderingTerm.asc(row.sequence),
         (row) => OrderingTerm.asc(row.capturedAt),
         (row) => OrderingTerm.asc(row.createdAt),
       ]);
     return query.watch();
+  }
+
+  /// Versão síncrona usada por cálculos e exportação, com a mesma ordenação.
+  Future<List<SurveyPoint>> pointsBySurvey(String surveyId) {
+    final query = _db.select(_db.points)
+      ..where(
+        (row) => row.surveyId.equals(surveyId) & row.deleted.equals(false),
+      )
+      ..orderBy([
+        (row) => OrderingTerm.asc(row.sequence),
+        (row) => OrderingTerm.asc(row.capturedAt),
+        (row) => OrderingTerm.asc(row.createdAt),
+      ]);
+    return query.get();
   }
 
   /// Total de pontos ativos de todos os levantamentos (usado no Perfil).
@@ -46,7 +66,8 @@ class PointRepository {
     return rows.length;
   }
 
-  /// Insere um ponto. `source` deve ser `manual` ou `automatic`.
+  /// Insere um ponto. `source` pode ser `manual`, `automatic` ou `imported`;
+  /// a importação profissional é a única origem de novos pontos no app atual.
   ///
   /// `accuracy` é anulável: pontos digitados ou escolhidos no mapa não têm
   /// precisão estimada pelo dispositivo. `capturedAt` permite preservar o

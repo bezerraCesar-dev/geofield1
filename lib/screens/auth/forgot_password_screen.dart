@@ -2,15 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../services/auth_service.dart';
 
-// Tokens de DESIGN.md: #f7f7f2 (fundo), #1f2723 (texto primário),
-// #68716c (texto secundário), #ffffff, #e2e7e2 e #18583d (verde de destaque,
-// presente no arquivo nas seções de Proposta 2/mapa e já usado na LoginScreen).
-//
-// O DESIGN.md descreve o campo de acesso do login original como #edf1ea,
-// 64 px de altura e raio 4 px nos cantos superiores. A descrição recebida para
-// Recuperação pede o mesmo estilo da LoginScreen: #e2e7e2, 56 px e raio 12 px.
-// Esses valores vêm da descrição. A cor #18583d do botão e dos links também
-// vem da descrição destas telas (o DESIGN.md traz #234b3a para o login original).
+// Tokens de DESIGN.md: #f7f7f2, #1f2723, #68716c, #ffffff, #e2e7e2 e #18583d.
+// Campo #e2e7e2/56 px/raio 12 e verde #18583d vêm da descrição do print;
+// o DESIGN.md traz #edf1ea/64 px/raio 4 e #234b3a para o login original.
 const Color _colorBackground = Color(0xFFF7F7F2);
 const Color _colorField = Color(0xFFE2E7E2);
 const Color _colorPrimary = Color(0xFF18583D);
@@ -158,7 +152,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   onPressed: _submit,
                 ),
                 const SizedBox(height: 16),
-                _AuthCenteredLink(label: 'Voltar para o login', onPressed: _goBack),
+                _AuthCenteredLink(
+                  label: 'Voltar para o login',
+                  onPressed: _goBack,
+                ),
                 const SizedBox(height: 24),
               ],
             ),
@@ -277,9 +274,7 @@ class _AuthPrimaryButton extends StatelessWidget {
         backgroundColor: _colorPrimary,
         foregroundColor: _colorOnPrimary,
         minimumSize: const Size.fromHeight(56),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         textStyle: const TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.w600,
