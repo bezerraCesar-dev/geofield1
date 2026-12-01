@@ -253,9 +253,6 @@ A suíte cobre, entre outras coisas:
 | `kDevBypassAuth = false` | O app abre no login; a flag serve apenas para desenvolvimento sem Supabase |
 | Dados reais ou neutros | O app não embute credenciais nem inventa dados de exemplo |
 
-## Documentação interna
-
-O `AGENTS.md` guarda o contexto do projeto, as decisões travadas, o estado atual e as armadilhas conhecidas. Vale ler antes de mexer em partes sensíveis como importação, sincronização, mapa e exportação.
 
 ---
 
